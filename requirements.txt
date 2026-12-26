@@ -3,3 +3,5 @@ Pillow>=10.0.0
 mobi>=0.3.3
 pyinstaller>=6.0.0
 pytest>=8.0.0
+ruff>=0.6.0
+mypy>=1.11.0

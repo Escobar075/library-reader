@@ -1,10 +1,10 @@
-"""Componentes visuais reutilizáveis da interface Tkinter."""
+"""Componentes e diálogos reutilizáveis da interface Tkinter."""
 
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import messagebox
-from typing import Callable, Optional
 
-from config import COMMAND_CATEGORIES, THEME
+from library_reader.config import COMMAND_CATEGORIES, THEME
 
 
 class Tooltip:
@@ -12,7 +12,7 @@ class Tooltip:
 
     def __init__(self, widget: tk.Widget) -> None:
         self._widget = widget
-        self._tip_window: Optional[tk.Toplevel] = None
+        self._tip_window: tk.Toplevel | None = None
         self._current_text: str = ""
 
     def show(self, text: str, root_x: int, root_y: int) -> None:
@@ -59,8 +59,8 @@ class NoteEditorDialog(tk.Toplevel):
         parent: tk.Misc,
         initial_text: str = "",
         is_edit: bool = False,
-        on_save: Optional[Callable[[str], None]] = None,
-        on_delete: Optional[Callable[[], None]] = None,
+        on_save: Callable[[str], None] | None = None,
+        on_delete: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._on_save = on_save
@@ -134,7 +134,7 @@ class NoteEditorDialog(tk.Toplevel):
 
 
 class InBookSearchBar(tk.Frame):
-    """Barra dedicada de busca textual interna no livro (acionada por Ctrl+F)."""
+    """Barra dedicada de busca textual interna no livro (Ctrl+F)."""
 
     def __init__(
         self,
@@ -269,9 +269,7 @@ class ShortcutsDialog(tk.Toplevel):
         container.pack(expand=True, fill=tk.BOTH, padx=16, pady=(0, 8))
 
         self._canvas = tk.Canvas(container, bg=THEME.bg_main, highlightthickness=0)
-        scrollbar = tk.Scrollbar(
-            container, orient=tk.VERTICAL, command=self._canvas.yview
-        )
+        scrollbar = tk.Scrollbar(container, orient=tk.VERTICAL, command=self._canvas.yview)
         self._canvas.configure(yscrollcommand=scrollbar.set)
 
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -353,7 +351,7 @@ class ShortcutsDialog(tk.Toplevel):
                     font=("Consolas", 9, "bold"),
                     padx=8,
                     pady=2,
-                    width=24,
+                    width=26,
                     anchor="center",
                 ).pack(side=tk.LEFT, padx=(0, 12))
 

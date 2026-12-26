@@ -1,49 +1,21 @@
-"""Serviço responsável por varrer diretórios, categorias e cruzar progresso da biblioteca."""
+"""Serviço responsável por varrer diretórios, categorias e cruzar progresso."""
 
 import os
-from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from collections.abc import Callable
 
-from config import LibraryFilter, SUPPORTED_EXTENSIONS
-from database import ProgressRecord
-
-
-@dataclass
-class TreeNodeData:
-    """Representa um item (pasta ou livro) da árvore da biblioteca com metadados de leitura."""
-
-    name: str
-    full_path: str
-    is_dir: bool
-    is_favorite: bool = False
-    progress_percent: Optional[int] = None
-    is_completed: bool = False
-    is_in_progress: bool = False
-    children: List["TreeNodeData"] = field(default_factory=list)
-
-    @property
-    def display_label(self) -> str:
-        if self.is_dir:
-            return self.name
-        badges: List[str] = []
-        if self.is_favorite:
-            badges.append("★")
-        if self.is_completed:
-            badges.append("✓")
-        elif self.is_in_progress and self.progress_percent is not None:
-            badges.append(f"[{self.progress_percent}%]")
-        prefix = f"{' '.join(badges)} " if badges else ""
-        return f"{prefix}{self.name}"
+from library_reader.config import SUPPORTED_EXTENSIONS
+from library_reader.domain.enums import LibraryFilter
+from library_reader.domain.models import ProgressRecord, TreeNodeData
 
 
 class LibraryScanner:
-    """Escaneia pastas locais e filtra títulos por texto e status de leitura sem acoplamento à UI."""
+    """Escaneia pastas locais e filtra títulos por texto e status sem acoplamento à UI."""
 
     @staticmethod
     def is_supported_book(filename: str) -> bool:
         return filename.lower().endswith(SUPPORTED_EXTENSIONS)
 
-    def list_categories(self, base_path: str) -> List[str]:
+    def list_categories(self, base_path: str) -> list[str]:
         categories = ["Tudo"]
         if not base_path or not os.path.isdir(base_path):
             return categories
@@ -62,14 +34,14 @@ class LibraryScanner:
         self,
         root_path: str,
         search_term: str = "",
-        favorite_keys: Optional[Set[str]] = None,
-        progress_map: Optional[Dict[str, ProgressRecord]] = None,
-        key_resolver: Optional[Callable[[str], Optional[str]]] = None,
+        favorite_keys: set[str] | None = None,
+        progress_map: dict[str, ProgressRecord] | None = None,
+        key_resolver: Callable[[str], str | None] | None = None,
         library_filter: LibraryFilter = LibraryFilter.ALL,
-    ) -> Tuple[List[TreeNodeData], int]:
+    ) -> tuple[list[TreeNodeData], int]:
         """Retorna a estrutura hierárquica filtrada e o total de livros encontrados."""
         normalized_query = search_term.strip().lower()
-        favorites: Set[str] = set(favorite_keys) if favorite_keys else set()
+        favorites: set[str] = set(favorite_keys) if favorite_keys else set()
         progress = progress_map or {}
         resolver = key_resolver or (lambda p: p)
         return self._scan_recursive(
@@ -80,12 +52,12 @@ class LibraryScanner:
         self,
         current_path: str,
         query: str,
-        favorites: Set[str],
-        progress_map: Dict[str, ProgressRecord],
-        key_resolver: Callable[[str], Optional[str]],
+        favorites: set[str],
+        progress_map: dict[str, ProgressRecord],
+        key_resolver: Callable[[str], str | None],
         library_filter: LibraryFilter,
-    ) -> Tuple[List[TreeNodeData], int]:
-        nodes: List[TreeNodeData] = []
+    ) -> tuple[list[TreeNodeData], int]:
+        nodes: list[TreeNodeData] = []
         total_books = 0
 
         if not current_path or not os.path.isdir(current_path):
@@ -113,7 +85,7 @@ class LibraryScanner:
                             children=children,
                         )
                     )
-                    total_books += sub_count
+                total_books += sub_count
             elif self.is_supported_book(entry):
                 if query and query not in entry.lower():
                     continue
@@ -128,9 +100,7 @@ class LibraryScanner:
                 is_in_progress = prog.is_in_progress if prog else False
                 percent = prog.percent if prog else None
 
-                if not self._matches_filter(
-                    library_filter, is_fav, is_in_progress, is_completed
-                ):
+                if not self._matches_filter(library_filter, is_fav, is_in_progress, is_completed):
                     continue
 
                 nodes.append(
