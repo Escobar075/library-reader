@@ -183,7 +183,7 @@ class DocumentService:
                 else (RENDER_DPI_SCALE, RENDER_DPI_SCALE)
             )
             pixmap = page.get_pixmap(matrix=matrix)
-            image = Image.frombytes("RGB", [pixmap.width, pixmap.height], pixmap.samples)
+            image = Image.frombytes("RGB", (int(pixmap.width), int(pixmap.height)), pixmap.samples)
             filtered = apply_color_filter(image, color_filter)
 
             self._page_cache[cache_key] = filtered

@@ -4,7 +4,7 @@ import contextlib
 import hashlib
 import logging
 import os
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image, ImageDraw
 
@@ -51,7 +51,7 @@ class ThumbnailService:
         if os.path.isfile(cache_file):
             try:
                 with Image.open(cache_file) as cached:
-                    return cached.convert("RGB")
+                    return cast(Image.Image, cached.convert("RGB"))
             except OSError:
                 pass
 
@@ -83,7 +83,7 @@ class ThumbnailService:
             page = doc.load_page(0)
             matrix = fitz.Matrix(0.6, 0.6) if fitz is not None else (0.6, 0.6)
             pix = page.get_pixmap(matrix=matrix)
-            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            img = Image.frombytes("RGB", (int(pix.width), int(pix.height)), pix.samples)
             img.thumbnail(self._size, Image.Resampling.LANCZOS)
 
             canvas = Image.new("RGB", self._size, (20, 20, 20))

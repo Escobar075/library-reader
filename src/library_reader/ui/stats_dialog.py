@@ -23,7 +23,7 @@ class ReadingStatsDialog(tk.Toplevel):
 
     def __init__(
         self,
-        parent: tk.Misc,
+        parent: tk.Tk | tk.Toplevel,
         global_stats: GlobalReadingStats,
         book_title: str = "",
         book_stats: BookStats | None = None,
@@ -77,7 +77,11 @@ class ReadingStatsDialog(tk.Toplevel):
         self._add_metric(
             body,
             "Notas / Destaques / Marcadores:",
-            f"{global_stats.total_notes} / {global_stats.total_highlights} / {global_stats.total_bookmarks}",
+            (
+                f"{global_stats.total_notes} / "
+                f"{global_stats.total_highlights} / "
+                f"{global_stats.total_bookmarks}"
+            ),
         )
 
         footer = tk.Frame(self, bg=THEME.bg_surface, padx=14, pady=10)

@@ -56,7 +56,7 @@ class NoteEditorDialog(tk.Toplevel):
 
     def __init__(
         self,
-        parent: tk.Misc,
+        parent: tk.Tk | tk.Toplevel,
         initial_text: str = "",
         is_edit: bool = False,
         on_save: Callable[[str], None] | None = None,
@@ -215,7 +215,7 @@ class InBookSearchBar(tk.Frame):
 class ShortcutsDialog(tk.Toplevel):
     """Janela modal pesquisável que lista todos os comandos e atalhos do sistema."""
 
-    def __init__(self, parent: tk.Misc) -> None:
+    def __init__(self, parent: tk.Tk | tk.Toplevel) -> None:
         super().__init__(parent)
         self.title("Todos os Comandos e Atalhos")
         self.geometry("600x640")

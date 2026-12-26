@@ -167,11 +167,11 @@ class CanvasController(tk.Frame):
                 width=1,
                 tags="user_highlight",
             )
-            self.canvas.tag_bind(
-                item_id,
-                "<Button-1>",
-                lambda _e, record=hl: self._on_delete_highlight_request(record),
-            )
+
+            def _on_hl_click(_e: tk.Event, record: HighlightRecord = hl) -> None:
+                self._on_delete_highlight_request(record)
+
+            self.canvas.tag_bind(item_id, "<Button-1>", _on_hl_click)
 
     def draw_notes(self, notes: list[NoteRecord]) -> None:
         """Desenha os pinos clicáveis das notas visíveis nas páginas atuais."""
@@ -198,10 +198,12 @@ class CanvasController(tk.Frame):
             text_id = self.canvas.create_text(
                 nx + 9, ny + 9, text="📝", font=("Arial", 10), tags="note_icon"
             )
+
+            def _on_note_click(_e: tk.Event, n: NoteRecord = note) -> None:
+                self._on_edit_note_request(n)
+
             for item in (rect_id, text_id):
-                self.canvas.tag_bind(
-                    item, "<Button-1>", lambda _e, n=note: self._on_edit_note_request(n)
-                )
+                self.canvas.tag_bind(item, "<Button-1>", _on_note_click)
 
     def draw_search_highlights(
         self, rects_by_page: dict[int, list[tuple[float, float, float, float]]]
@@ -242,7 +244,7 @@ class CanvasController(tk.Frame):
             self.after_cancel(self._resize_job)
         self._resize_job = self.after(RESIZE_DEBOUNCE_MS, self._on_resize)
 
-    def _on_yscroll(self, first: str, last: str) -> None:
+    def _on_yscroll(self, first: float | str, last: float | str) -> None:
         self._v_scroll.set(first, last)
         if not self._is_continuous_mode() or self._last_metrics is None:
             return

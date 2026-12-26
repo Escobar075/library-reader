@@ -2,11 +2,10 @@
 
 from collections import OrderedDict
 from datetime import datetime, timezone
-from typing import Union
 
 from library_reader.domain.models import HighlightRecord, NoteRecord, TocEntry
 
-AnnotationItem = Union[NoteRecord, HighlightRecord]
+AnnotationItem = NoteRecord | HighlightRecord
 
 
 def resolve_chapter_for_page(page: int, toc_entries: list[TocEntry]) -> str:

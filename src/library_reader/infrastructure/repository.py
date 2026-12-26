@@ -308,7 +308,7 @@ class LibraryRepository:
                 "INSERT INTO notes (path, page, x, y, content) VALUES (?, ?, ?, ?, ?)",
                 (book_key, page, rel_x, rel_y, content),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
 
     def update_note(self, note_id: int, content: str) -> None:
         with self._conn:
@@ -384,7 +384,7 @@ class LibraryRepository:
                     now_iso,
                 ),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
 
     def delete_highlight(self, highlight_id: int) -> None:
         with self._conn:
@@ -503,7 +503,7 @@ class LibraryRepository:
                 """,
                 (book_id, started_at, ended_at, safe_duration, safe_pages),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
 
     def get_book_stats(self, book_id: str) -> BookStats:
         row = self._conn.execute(

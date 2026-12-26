@@ -163,8 +163,11 @@ class ShelfGridView(tk.Frame):
             )
             title_lbl.pack(fill=tk.X)
 
+            def _on_card_click(_e: tk.Event, p: str = book.full_path) -> None:
+                self._on_open_book(p)
+
             for widget in (card, img_label, title_lbl):
-                widget.bind("<Button-1>", lambda _e, p=book.full_path: self._on_open_book(p))
+                widget.bind("<Button-1>", _on_card_click)
 
             placeholders.append((book, img_label))
 
@@ -173,10 +176,7 @@ class ShelfGridView(tk.Frame):
                 if generation != self._load_generation:
                     return
                 pil_img = self._thumb_service.get_thumbnail(book.full_path)
-                self.after(
-                    0,
-                    lambda img=pil_img, lbl=label, gen=generation: self._apply_thumb(img, lbl, gen),
-                )
+                self.after(0, self._apply_thumb, pil_img, label, generation)
 
         threading.Thread(target=worker, daemon=True, name="shelf-thumbs").start()
 
