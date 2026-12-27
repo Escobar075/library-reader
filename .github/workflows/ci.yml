@@ -3,6 +3,8 @@ name: Library Reader CI
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   pull_request:
     branches: [main]
 
@@ -20,5 +22,26 @@ jobs:
         run: ruff check src tests
       - name: Type check with mypy
         run: mypy src
-      - name: Run unit tests
+      - name: Run unit and integration tests
         run: pytest
+
+  release-windows:
+    needs: quality
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Build Windows executable
+        run: python -m PyInstaller --clean --noconfirm LibraryReader.spec
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/LibraryReader.exe

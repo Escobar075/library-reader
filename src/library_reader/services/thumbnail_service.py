@@ -13,9 +13,9 @@ from library_reader.config import THUMBNAIL_SIZE, get_thumbnails_dir
 logger = logging.getLogger(__name__)
 
 try:
-    import fitz
+    import pymupdf
 except ImportError:  # pragma: no cover
-    fitz = None  # type: ignore[assignment]
+    pymupdf = None  # type: ignore[assignment]
 
 
 class ThumbnailService:
@@ -71,7 +71,7 @@ class ThumbnailService:
         if book_path.lower().endswith(".mobi"):
             return None
 
-        opener = self._doc_opener or (fitz.open if fitz is not None else None)
+        opener = self._doc_opener or (pymupdf.open if pymupdf is not None else None)
         if opener is None:
             return None
 
@@ -81,7 +81,7 @@ class ThumbnailService:
             if int(doc.page_count) <= 0:
                 return None
             page = doc.load_page(0)
-            matrix = fitz.Matrix(0.6, 0.6) if fitz is not None else (0.6, 0.6)
+            matrix = pymupdf.Matrix(0.6, 0.6) if pymupdf is not None else (0.6, 0.6)
             pix = page.get_pixmap(matrix=matrix)
             img = Image.frombytes("RGB", (int(pix.width), int(pix.height)), pix.samples)
             img.thumbnail(self._size, Image.Resampling.LANCZOS)

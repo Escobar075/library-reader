@@ -31,9 +31,9 @@ from library_reader.services.image_filters import (
 logger = logging.getLogger(__name__)
 
 try:
-    import fitz
+    import pymupdf
 except ImportError:  # pragma: no cover
-    fitz = None  # type: ignore[assignment]
+    pymupdf = None  # type: ignore[assignment]
 
 try:
     import mobi
@@ -89,9 +89,9 @@ class DocumentService:
         if not path or not os.path.exists(path):
             raise FileNotFoundError(f"Arquivo não encontrado: {path}")
 
-        opener = self._doc_opener or (fitz.open if fitz is not None else None)
+        opener = self._doc_opener or (pymupdf.open if pymupdf is not None else None)
         if opener is None:
-            raise RuntimeError("PyMuPDF (fitz) não está instalado.")
+            raise RuntimeError("PyMuPDF (pymupdf) não está instalado.")
 
         clamped_font = max(MIN_EPUB_FONT_SIZE, min(int(font_size), MAX_EPUB_FONT_SIZE))
         with self._lock:
@@ -178,8 +178,8 @@ class DocumentService:
 
             page = self._doc.load_page(page_index)
             matrix = (
-                fitz.Matrix(RENDER_DPI_SCALE, RENDER_DPI_SCALE)
-                if fitz is not None
+                pymupdf.Matrix(RENDER_DPI_SCALE, RENDER_DPI_SCALE)
+                if pymupdf is not None
                 else (RENDER_DPI_SCALE, RENDER_DPI_SCALE)
             )
             pixmap = page.get_pixmap(matrix=matrix)
@@ -415,7 +415,7 @@ class DocumentService:
             if self._doc is None:
                 return ""
             page = self._doc.load_page(page_index)
-            rect_arg: Any = fitz.Rect(*norm_rect) if fitz is not None else norm_rect
+            rect_arg: Any = pymupdf.Rect(*norm_rect) if pymupdf is not None else norm_rect
             if hasattr(page, "get_textbox"):
                 return str(page.get_textbox(rect_arg)).strip()
             return ""

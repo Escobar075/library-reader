@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "library-reader"
-version = "6.0.0"
+version = "6.1.0"
 description = "Leitor desktop de livros e quadrinhos digitais com estante visual de capas, estatisticas de leitura, backup JSON e arquitetura limpa."
 readme = "README.md"
 requires-python = ">=3.10"
