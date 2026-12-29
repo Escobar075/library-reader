@@ -1,2 +1,0 @@
-[console_scripts]
-library-reader = library_reader.main:main
