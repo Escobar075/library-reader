@@ -4,14 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "library-reader"
-version = "6.1.0"
-description = "Leitor desktop de livros e quadrinhos digitais com estante visual de capas, estatisticas de leitura, backup JSON e arquitetura limpa."
+version = "7.0.0"
+description = "Leitor desktop de livros e quadrinhos digitais com interface moderna CustomTkinter, icones vetoriais, HiDPI, estante de capas, abas, marca-texto e Clean Architecture."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "pymupdf>=1.24.0",
     "Pillow>=10.0.0",
     "mobi>=0.3.3",
+    "customtkinter>=5.2.2",
 ]
 
 [project.optional-dependencies]

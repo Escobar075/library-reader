@@ -2,7 +2,9 @@
 
 import tkinter as tk
 from collections.abc import Callable
+from typing import Any
 
+import customtkinter as ctk
 from PIL import ImageTk
 
 from library_reader.config import RESIZE_DEBOUNCE_MS, THEME
@@ -13,13 +15,15 @@ from library_reader.domain.models import (
     RenderMetrics,
 )
 
+SelectionRegion = tuple[int, tuple[float, float, float, float], str, float, float]
 
-class CanvasController(tk.Frame):
-    """Encapsula o Canvas de leitura e toda a tradução de coordenadas de tela <-> PDF."""
+
+class CanvasController(ctk.CTkFrame):
+    """Encapsula o Canvas de leitura com scrollbars CustomTkinter e tradução tela <-> PDF."""
 
     def __init__(
         self,
-        parent: tk.Misc,
+        parent: Any,
         on_resize: Callable[[], None],
         on_continuous_page_change: Callable[[int, float], None],
         on_extract_text: Callable[[int, tuple[float, float, float, float]], str],
@@ -32,8 +36,9 @@ class CanvasController(tk.Frame):
         is_continuous_mode: Callable[[], bool],
         is_highlight_mode: Callable[[], bool],
         get_highlight_outline_color: Callable[[], str],
+        on_selection_popover: Callable[[int, int, list[SelectionRegion]], None] | None = None,
     ) -> None:
-        super().__init__(parent, bg=THEME.bg_main)
+        super().__init__(parent, fg_color=THEME.bg_main, corner_radius=0)
         self._on_resize = on_resize
         self._on_continuous_page_change = on_continuous_page_change
         self._on_extract_text = on_extract_text
@@ -46,6 +51,7 @@ class CanvasController(tk.Frame):
         self._is_continuous_mode = is_continuous_mode
         self._is_highlight_mode = is_highlight_mode
         self._get_highlight_outline_color = get_highlight_outline_color
+        self._on_selection_popover = on_selection_popover
 
         self._photo: ImageTk.PhotoImage | None = None
         self._last_metrics: RenderMetrics | None = None
@@ -56,17 +62,29 @@ class CanvasController(tk.Frame):
         self._sel_rect_id: int | None = None
         self._sel_force_highlight: bool = False
 
-        self._v_scroll = tk.Scrollbar(self, orient=tk.VERTICAL)
-        self._h_scroll = tk.Scrollbar(self, orient=tk.HORIZONTAL)
         self.canvas = tk.Canvas(
             self,
             bg=THEME.bg_main,
             highlightthickness=0,
             yscrollcommand=self._on_yscroll,
-            xscrollcommand=self._h_scroll.set,
         )
-        self._v_scroll.config(command=self.canvas.yview)
-        self._h_scroll.config(command=self.canvas.xview)
+        self._v_scroll = ctk.CTkScrollbar(
+            self,
+            orientation="vertical",
+            command=self.canvas.yview,
+            fg_color=THEME.bg_main,
+            button_color="#2a2a35",
+            button_hover_color=THEME.accent_highlight,
+        )
+        self._h_scroll = ctk.CTkScrollbar(
+            self,
+            orientation="horizontal",
+            command=self.canvas.xview,
+            fg_color=THEME.bg_main,
+            button_color="#2a2a35",
+            button_hover_color=THEME.accent_highlight,
+        )
+        self.canvas.configure(xscrollcommand=self._h_scroll.set)
 
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self._v_scroll.grid(row=0, column=1, sticky="ns")
@@ -105,7 +123,7 @@ class CanvasController(tk.Frame):
 
     @property
     def viewport_size(self) -> tuple[int, int]:
-        return self.canvas.winfo_width(), self.canvas.winfo_height()
+        return int(self.canvas.winfo_width()), int(self.canvas.winfo_height())
 
     @property
     def last_metrics(self) -> RenderMetrics | None:
@@ -196,7 +214,7 @@ class CanvasController(tk.Frame):
                 tags="note_icon",
             )
             text_id = self.canvas.create_text(
-                nx + 9, ny + 9, text="📝", font=("Arial", 10), tags="note_icon"
+                nx + 9, ny + 9, text="N", font=("Segoe UI", 9, "bold"), tags="note_icon"
             )
 
             def _on_note_click(_e: tk.Event, n: NoteRecord = note) -> None:
@@ -227,9 +245,6 @@ class CanvasController(tk.Frame):
                     tags="search_highlight",
                 )
 
-    # -------------------------------------------------------------------------
-    # Eventos internos de Canvas
-    # -------------------------------------------------------------------------
     def _on_configure(self, event: tk.Event) -> None:
         new_size = (event.width, event.height)
         if (
@@ -242,7 +257,7 @@ class CanvasController(tk.Frame):
             return
         if self._resize_job is not None:
             self.after_cancel(self._resize_job)
-        self._resize_job = self.after(RESIZE_DEBOUNCE_MS, self._on_resize)
+        self._resize_job = str(self.after(RESIZE_DEBOUNCE_MS, self._on_resize))
 
     def _on_yscroll(self, first: float | str, last: float | str) -> None:
         self._v_scroll.set(first, last)
@@ -352,7 +367,7 @@ class CanvasController(tk.Frame):
         if (sel_x1 - sel_x0) < 4 or (sel_y1 - sel_y0) < 4:
             return
 
-        extracted: list[str] = []
+        regions: list[SelectionRegion] = []
         offset_x = self._last_metrics.offset_x
         for slot in self._last_metrics.slots:
             sx0, sx1 = offset_x + slot.x_start, offset_x + slot.x_start + slot.width
@@ -367,10 +382,21 @@ class CanvasController(tk.Frame):
                     (iy1 - sy0) / slot.scale,
                 )
                 text = self._on_extract_text(slot.page_index, rect)
-                if text:
-                    extracted.append(text)
-                if should_highlight:
-                    self._on_create_highlight(slot.page_index, rect, text)
+                rel_x = max(0.0, min(1.0, (ix0 - sx0) / max(1, slot.width)))
+                rel_y = max(0.0, min(1.0, (iy0 - sy0) / max(1, slot.height)))
+                regions.append((slot.page_index, rect, text, rel_x, rel_y))
 
-        if not should_highlight:
-            self._on_text_copied("\n".join(extracted).strip())
+        if not regions:
+            return
+
+        if should_highlight:
+            for page_idx, rect, text, _rx, _ry in regions:
+                self._on_create_highlight(page_idx, rect, text)
+            return
+
+        if self._on_selection_popover is not None:
+            self._on_selection_popover(event.x_root, event.y_root, regions)
+            return
+
+        extracted = [text for _p, _r, text, _rx, _ry in regions if text]
+        self._on_text_copied("\n".join(extracted).strip())

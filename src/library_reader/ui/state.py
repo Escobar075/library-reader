@@ -1,5 +1,6 @@
-"""Estado consolidado da sessão de leitura, modo estante, analytics e histórico."""
+"""Estado consolidado da sessão de leitura, abas abertas, modo estante e histórico."""
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -11,6 +12,119 @@ from library_reader.domain.enums import (
     LibraryFilter,
 )
 from library_reader.domain.models import ReadingPreferences
+
+
+@dataclass
+class BookTab:
+    """Representa um livro aberto em uma aba do leitor."""
+
+    book_id: str
+    path: str
+    title: str
+    page_num: int = 0
+    zoom_scale: float = 1.0
+    nav_back_stack: list[int] = field(default_factory=list)
+    nav_forward_stack: list[int] = field(default_factory=list)
+
+
+class TabSessionManager:
+    """Gerencia múltiplas abas de livros abertos sem acoplamento ao Tkinter."""
+
+    def __init__(self) -> None:
+        self._tabs: list[BookTab] = []
+        self._active_index: int = -1
+
+    @property
+    def tabs(self) -> list[BookTab]:
+        return list(self._tabs)
+
+    @property
+    def active_index(self) -> int:
+        return self._active_index
+
+    @property
+    def active_tab(self) -> BookTab | None:
+        if 0 <= self._active_index < len(self._tabs):
+            return self._tabs[self._active_index]
+        return None
+
+    def find_index_by_book_id(self, book_id: str) -> int | None:
+        for idx, tab in enumerate(self._tabs):
+            if tab.book_id == book_id:
+                return idx
+        return None
+
+    def open_or_activate(
+        self, book_id: str, path: str, page_num: int = 0, zoom_scale: float = 1.0
+    ) -> tuple[BookTab, bool]:
+        """Ativa a aba se já estiver aberta ou cria uma nova. Retorna (tab, created)."""
+        existing_idx = self.find_index_by_book_id(book_id)
+        if existing_idx is not None:
+            self._active_index = existing_idx
+            self._tabs[existing_idx].path = path
+            return self._tabs[existing_idx], False
+
+        tab = BookTab(
+            book_id=book_id,
+            path=path,
+            title=os.path.basename(path),
+            page_num=page_num,
+            zoom_scale=zoom_scale,
+        )
+        self._tabs.append(tab)
+        self._active_index = len(self._tabs) - 1
+        return tab, True
+
+    def update_active_snapshot(
+        self,
+        page_num: int,
+        zoom_scale: float,
+        nav_back: list[int],
+        nav_forward: list[int],
+    ) -> None:
+        tab = self.active_tab
+        if tab is None:
+            return
+        tab.page_num = page_num
+        tab.zoom_scale = zoom_scale
+        tab.nav_back_stack = list(nav_back)
+        tab.nav_forward_stack = list(nav_forward)
+
+    def activate(self, index: int) -> BookTab | None:
+        if 0 <= index < len(self._tabs):
+            self._active_index = index
+            return self._tabs[index]
+        return None
+
+    def cycle_next(self) -> BookTab | None:
+        if len(self._tabs) <= 1:
+            return self.active_tab
+        self._active_index = (self._active_index + 1) % len(self._tabs)
+        return self._tabs[self._active_index]
+
+    def cycle_prev(self) -> BookTab | None:
+        if len(self._tabs) <= 1:
+            return self.active_tab
+        self._active_index = (self._active_index - 1) % len(self._tabs)
+        return self._tabs[self._active_index]
+
+    def close(self, index: int) -> BookTab | None:
+        """Remove a aba no índice informado e retorna a nova aba ativa (ou None)."""
+        if not (0 <= index < len(self._tabs)):
+            return self.active_tab
+        self._tabs.pop(index)
+        if not self._tabs:
+            self._active_index = -1
+            return None
+        if index < self._active_index:
+            self._active_index -= 1
+        elif self._active_index >= len(self._tabs):
+            self._active_index = len(self._tabs) - 1
+        return self._tabs[self._active_index]
+
+    def clear(self) -> None:
+        self._tabs.clear()
+        self._active_index = -1
 
 
 @dataclass

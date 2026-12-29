@@ -1,15 +1,17 @@
-"""Ponto de entrada do pacote `library_reader`."""
+"""Ponto de entrada do pacote `library_reader` (CustomTkinter v7.0)."""
 
-import tkinter as tk
+import customtkinter as ctk
 
 from library_reader.logging_config import configure_logging
 from library_reader.ui.app import LibraryReaderApp
 
 
 def main() -> None:
-    """Inicializa logs, janela Tkinter e o controlador principal."""
+    """Inicializa logs, tema escuro CustomTkinter e o controlador principal."""
     configure_logging()
-    root = tk.Tk()
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("dark-blue")
+    root = ctk.CTk()
     LibraryReaderApp(root)
     root.mainloop()
 

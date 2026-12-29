@@ -1,11 +1,15 @@
 """Controlador principal (orquestrador enxuto) da interface do Library Reader."""
 
+import contextlib
 import logging
 import os
 import threading
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
+from typing import Any
+
+import customtkinter as ctk
 
 from library_reader.config import (
     APP_TITLE,
@@ -19,9 +23,12 @@ from library_reader.config import (
     SEARCH_DEBOUNCE_MS,
     THEME,
     ZOOM_STEP_FACTOR,
+    get_app_icon_path,
     get_db_path,
+    is_portable_mode,
+    resolve_data_dir,
 )
-from library_reader.domain.enums import ColorFilter, LibraryFilter
+from library_reader.domain.enums import ColorFilter, HighlightColor, LibraryFilter
 from library_reader.domain.models import (
     HighlightRecord,
     NoteRecord,
@@ -41,18 +48,21 @@ from library_reader.services.notes_exporter import (
     resolve_chapter_for_page,
 )
 from library_reader.services.thumbnail_service import ThumbnailService
-from library_reader.ui.canvas_controller import CanvasController
+from library_reader.ui.canvas_controller import CanvasController, SelectionRegion
 from library_reader.ui.dialogs import (
     InBookSearchBar,
     NoteEditorDialog,
+    SelectionPopover,
     ShortcutsDialog,
 )
+from library_reader.ui.icons import IconProvider
 from library_reader.ui.right_panel import RightSidebarPanel
 from library_reader.ui.shelf_view import ShelfGridView
 from library_reader.ui.sidebar import LibrarySidebar
-from library_reader.ui.state import ReaderState
+from library_reader.ui.state import BookTab, ReaderState, TabSessionManager
 from library_reader.ui.stats_dialog import ReadingStatsDialog
 from library_reader.ui.status_bar import FooterStatusBar
+from library_reader.ui.tab_bar import BookTabBar
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +72,7 @@ class LibraryReaderApp:
 
     def __init__(
         self,
-        root: tk.Tk,
+        root: Any,
         repo: LibraryRepositoryProtocol | None = None,
         doc_service: DocumentService | None = None,
         scanner: LibraryScanner | None = None,
@@ -71,12 +81,16 @@ class LibraryReaderApp:
         self.root = root
         self.root.title(APP_TITLE)
         self.root.geometry(DEFAULT_WINDOW_GEOMETRY)
+        self._apply_window_icon()
 
         self.repo: LibraryRepositoryProtocol = repo or LibraryRepository(get_db_path())
         self.doc_service = doc_service or DocumentService()
         self.scanner = scanner or LibraryScanner()
         self.thumbnail_service = thumbnail_service or ThumbnailService()
+        self.icons = IconProvider()
         self.state = ReaderState()
+        self.tab_manager = TabSessionManager()
+        self._selection_popover: SelectionPopover | None = None
         self._last_scanned_nodes: list[TreeNodeData] = []
 
         self._search_job: str | None = None
@@ -91,8 +105,15 @@ class LibraryReaderApp:
         self._setup_ui()
         self._setup_bindings()
 
+        self._restore_ui_scale()
         self.root.update_idletasks()
         self._restore_last_session()
+
+    def _apply_window_icon(self) -> None:
+        icon_path = get_app_icon_path()
+        if icon_path:
+            with contextlib.suppress(Exception):
+                self.root.iconbitmap(icon_path)
 
     # -------------------------------------------------------------------------
     # Estilos e Montagem de Interface
@@ -131,6 +152,7 @@ class LibraryReaderApp:
     def _setup_ui(self) -> None:
         self.sidebar = LibrarySidebar(
             self.root,
+            icons=self.icons,
             on_select_library=self.select_library,
             on_recent_selected=self._on_recent_selected,
             on_category_change=self.refresh_tree,
@@ -142,10 +164,15 @@ class LibraryReaderApp:
         )
         self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
 
-        self.main_frame = tk.Frame(self.root, bg=THEME.bg_main)
+        self.main_frame = ctk.CTkFrame(self.root, fg_color=THEME.bg_main, corner_radius=0)
         self.main_frame.pack(side=tk.RIGHT, expand=True, fill=tk.BOTH)
 
         self._build_top_bar()
+        self.tab_bar = BookTabBar(
+            self.main_frame,
+            on_select_tab=self.switch_to_tab,
+            on_close_tab=self.close_tab,
+        )
         self.in_book_search_bar = InBookSearchBar(
             self.main_frame,
             on_search=self.execute_in_book_search,
@@ -154,7 +181,9 @@ class LibraryReaderApp:
             on_close=self.close_in_book_search,
         )
 
-        self.content_layout = tk.Frame(self.main_frame, bg=THEME.bg_main)
+        self.content_layout = ctk.CTkFrame(
+            self.main_frame, fg_color=THEME.bg_main, corner_radius=0
+        )
         self.content_layout.pack(expand=True, fill=tk.BOTH)
 
         self.canvas_ctrl = CanvasController(
@@ -171,6 +200,7 @@ class LibraryReaderApp:
             is_continuous_mode=lambda: self.state.continuous_scroll_mode,
             is_highlight_mode=lambda: self.state.highlight_mode,
             get_highlight_outline_color=lambda: self.state.highlight_color.hex_fill,
+            on_selection_popover=self._show_selection_popover,
         )
         self.canvas_ctrl.pack(side=tk.LEFT, expand=True, fill=tk.BOTH)
 
@@ -183,6 +213,7 @@ class LibraryReaderApp:
 
         self.right_panel = RightSidebarPanel(
             self.content_layout,
+            icons=self.icons,
             on_switch_tab=self.open_right_panel,
             on_select_note_page=self._jump_to_page_index,
             on_select_toc_page=self._jump_to_page_index,
@@ -198,111 +229,142 @@ class LibraryReaderApp:
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def _build_top_bar(self) -> None:
-        self.top_bar = tk.Frame(self.main_frame, bg=THEME.bg_main, height=50)
+        self.top_bar = ctk.CTkFrame(
+            self.main_frame, fg_color=THEME.bg_main, height=50, corner_radius=0
+        )
         self.top_bar.pack(side=tk.TOP, fill=tk.X)
         self.top_bar.pack_propagate(False)
 
-        self.btn_menu = tk.Button(
+        self.btn_menu = ctk.CTkButton(
             self.top_bar,
-            text="⚙️ CONFIGURAÇÕES",
+            text="Configurações",
+            image=self.icons.get("settings", THEME.text_primary, 15),
+            compound="left",
             command=self.show_settings_menu,
-            bg=THEME.bg_main,
-            fg=THEME.text_primary,
-            font=("Segoe UI", 9, "bold"),
-            bd=0,
-            cursor="hand2",
+            fg_color=THEME.bg_surface,
+            hover_color=THEME.bg_hover,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            height=32,
+            width=128,
+            corner_radius=8,
         )
-        self.btn_menu.pack(side=tk.LEFT, padx=14, fill=tk.Y)
+        self.btn_menu.pack(side=tk.LEFT, padx=(12, 6), pady=9)
 
-        self.btn_search_toggle = tk.Button(
+        self.btn_search_toggle = ctk.CTkButton(
             self.top_bar,
-            text="🔍 Buscar (Ctrl+F)",
+            text="Buscar",
+            image=self.icons.get("search", THEME.text_secondary, 14),
+            compound="left",
             command=self.open_in_book_search,
-            bg=THEME.bg_main,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            height=32,
+            width=82,
+            corner_radius=8,
         )
-        self.btn_search_toggle.pack(side=tk.LEFT, padx=8, fill=tk.Y)
+        self.btn_search_toggle.pack(side=tk.LEFT, padx=3, pady=9)
 
-        self.btn_color_filter = tk.Button(
+        self.btn_color_filter = ctk.CTkButton(
             self.top_bar,
-            text="🎨 Cor: Normal (K)",
+            text="Cor: Normal",
+            image=self.icons.get("palette", THEME.text_secondary, 14),
+            compound="left",
             command=self.cycle_color_filter,
-            bg=THEME.bg_main,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            height=32,
+            width=112,
+            corner_radius=8,
         )
-        self.btn_color_filter.pack(side=tk.LEFT, padx=8, fill=tk.Y)
+        self.btn_color_filter.pack(side=tk.LEFT, padx=3, pady=9)
 
-        self.btn_highlight_mode = tk.Button(
+        self.btn_highlight_mode = ctk.CTkButton(
             self.top_bar,
-            text="🖍️ Destaque: OFF (H)",
+            text="Destaque: OFF",
+            image=self.icons.get("highlighter", THEME.text_secondary, 14),
+            compound="left",
             command=self.toggle_highlight_mode,
-            bg=THEME.bg_main,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            height=32,
+            width=122,
+            corner_radius=8,
         )
-        self.btn_highlight_mode.pack(side=tk.LEFT, padx=8, fill=tk.Y)
+        self.btn_highlight_mode.pack(side=tk.LEFT, padx=3, pady=9)
 
-        self.btn_shelf_toggle = tk.Button(
+        self.btn_shelf_toggle = ctk.CTkButton(
             self.top_bar,
-            text="🖼️ Estante (G)",
+            text="Estante",
+            image=self.icons.get("shelf", THEME.text_secondary, 14),
+            compound="left",
             command=self.toggle_shelf_view,
-            bg=THEME.bg_main,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            height=32,
+            width=84,
+            corner_radius=8,
         )
-        self.btn_shelf_toggle.pack(side=tk.LEFT, padx=8, fill=tk.Y)
+        self.btn_shelf_toggle.pack(side=tk.LEFT, padx=3, pady=9)
 
-        self.btn_shortcuts = tk.Button(
+        self.btn_shortcuts = ctk.CTkButton(
             self.top_bar,
-            text="⌨️ Comandos (F1)",
+            text="Comandos",
+            image=self.icons.get("keyboard", THEME.text_secondary, 14),
+            compound="left",
             command=self.show_shortcuts_dialog,
-            bg=THEME.bg_main,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            height=32,
+            width=96,
+            corner_radius=8,
         )
-        self.btn_shortcuts.pack(side=tk.LEFT, padx=8, fill=tk.Y)
+        self.btn_shortcuts.pack(side=tk.LEFT, padx=3, pady=9)
 
-        self.fav_button = tk.Button(
+        self.fav_button = ctk.CTkButton(
             self.top_bar,
-            text="☆",
+            text="",
+            image=self.icons.get("star_outline", THEME.favorite_star, 18),
             command=self.toggle_favorite,
-            bg=THEME.bg_main,
-            fg=THEME.favorite_star,
-            font=("Arial", 20),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            width=36,
+            height=32,
+            corner_radius=8,
         )
-        self.fav_button.pack(side=tk.RIGHT, padx=(6, 20))
+        self.fav_button.pack(side=tk.RIGHT, padx=(4, 14), pady=9)
 
-        self.bookmark_button = tk.Button(
+        self.bookmark_button = ctk.CTkButton(
             self.top_bar,
-            text="🔖",
+            text="",
+            image=self.icons.get("bookmark_outline", THEME.text_muted, 17),
             command=self.toggle_bookmark_current_page,
-            bg=THEME.bg_main,
-            fg=THEME.text_muted,
-            font=("Segoe UI", 14),
-            bd=0,
-            cursor="hand2",
+            fg_color="transparent",
+            hover_color=THEME.bg_surface,
+            width=36,
+            height=32,
+            corner_radius=8,
         )
-        self.bookmark_button.pack(side=tk.RIGHT, padx=6)
+        self.bookmark_button.pack(side=tk.RIGHT, padx=4, pady=9)
 
     # -------------------------------------------------------------------------
     # Atalhos Globais
     # -------------------------------------------------------------------------
     def _is_typing_in_input(self) -> bool:
-        return isinstance(self.root.focus_get(), (tk.Entry, tk.Text, ttk.Combobox))
+        return isinstance(
+            self.root.focus_get(),
+            (tk.Entry, tk.Text, ttk.Combobox, ctk.CTkEntry, ctk.CTkTextbox),
+        )
 
     def _guard_shortcut(self, callback: Callable[[], None]) -> Callable[[tk.Event], None]:
         def handler(_event: tk.Event) -> None:
@@ -349,6 +411,10 @@ class LibraryReaderApp:
         self.root.bind("<Control-f>", lambda _e: self.open_in_book_search())
         self.root.bind("<Control-F>", lambda _e: self.open_in_book_search())
         self.root.bind("<Control-d>", lambda _e: self.toggle_bookmark_current_page())
+        self.root.bind("<Control-w>", lambda _e: self.close_book())
+        self.root.bind("<Control-W>", lambda _e: self.close_book())
+        self.root.bind("<Control-Tab>", self._on_next_tab_key)
+        self.root.bind("<Control-Shift-Tab>", self._on_prev_tab_key)
         self.root.bind("<Control-D>", lambda _e: self.toggle_bookmark_current_page())
         self.root.bind("<Alt-Left>", lambda _e: self.navigate_history_back())
         self.root.bind("<Alt-Right>", lambda _e: self.navigate_history_forward())
@@ -360,6 +426,10 @@ class LibraryReaderApp:
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
 
     def _on_escape_pressed(self, _event: tk.Event) -> None:
+        if self._selection_popover is not None and self._selection_popover.winfo_exists():
+            self._selection_popover.destroy()
+            self._selection_popover = None
+            return
         if self.state.shelf_view_active:
             self.close_shelf_view()
         elif self.state.show_search_bar:
@@ -368,6 +438,8 @@ class LibraryReaderApp:
             self.toggle_fullscreen()
 
     def on_exit(self) -> None:
+        self._save_active_book_state()
+        self.tab_manager.clear()
         self.close_book()
         self.doc_service.shutdown()
         self.repo.close()
@@ -624,48 +696,10 @@ class LibraryReaderApp:
         self.repo.save_preferences(f"cat:{category.lower()}", self.state.to_preferences())
         self.status_bar.show_toast(f"✓ Preferências salvas para '{category}'")
 
-    def open_book(self, path: str) -> None:
-        if not path or not os.path.exists(path):
-            return
-        try:
-            self.close_book()
-            book_id = self.repo.resolve_book_id(path, self.state.base_path)
-            category = self._infer_book_category(path)
-            saved_prefs = self.repo.get_preferences(book_id, category)
-            if saved_prefs is not None:
-                self.state.apply_preferences(saved_prefs)
-
-            self.doc_service.open_document(path, font_size=self.state.epub_font_size)
-            self.state.current_book_id = book_id
-            self.state.reset_nav_history()
-            self.state.start_reading_session()
-            self.repo.set_setting("last_book", os.path.abspath(path))
-            self.repo.record_recent_book(book_id, path)
-
-            is_fav = self.repo.is_favorite(book_id)
-            self.fav_button.config(text="★" if is_fav else "☆")
-
-            self.state.page_num = min(
-                self.repo.get_progress(book_id),
-                max(0, self.doc_service.page_count - 1),
-            )
-            self.state.zoom_scale = 1.0
-
-            self._refresh_notes_sidebar()
-            self._refresh_bookmarks_sidebar()
-            self.right_panel.set_toc(self.doc_service.get_toc())
-            self._refresh_recent_books_ui()
-            self.show_page(fast=False, align_continuous_to_current=True)
-            self.root.title(f"{APP_TITLE} — {os.path.basename(path)}")
-        except Exception as exc:
-            logger.exception("Falha ao abrir documento: %s", path)
-            messagebox.showerror("Erro ao Abrir", f"Não foi possível abrir o arquivo:\n{exc}")
-
-    def close_book(self) -> None:
+    def _save_active_book_state(self) -> None:
         if self._refine_job is not None:
             self.root.after_cancel(self._refine_job)
             self._refine_job = None
-
         if self.doc_service.is_open:
             self._flush_reading_session()
             if self.state.current_book_id:
@@ -674,16 +708,122 @@ class LibraryReaderApp:
                     self.state.page_num,
                     self.doc_service.page_count,
                 )
+            self.tab_manager.update_active_snapshot(
+                self.state.page_num,
+                self.state.zoom_scale,
+                self.state.nav_back_stack,
+                self.state.nav_forward_stack,
+            )
             self.doc_service.close()
 
+    def _sync_tab_bar(self) -> None:
+        tabs = self.tab_manager.tabs
+        if tabs:
+            if not self.tab_bar.winfo_ismapped():
+                self.tab_bar.pack(side=tk.TOP, fill=tk.X, before=self.content_layout)
+            self.tab_bar.render_tabs(tabs, self.tab_manager.active_index)
+        elif self.tab_bar.winfo_ismapped():
+            self.tab_bar.pack_forget()
+
+    def _load_tab(self, tab: BookTab) -> None:
+        category = self._infer_book_category(tab.path)
+        saved_prefs = self.repo.get_preferences(tab.book_id, category)
+        if saved_prefs is not None:
+            self.state.apply_preferences(saved_prefs)
+
+        self.doc_service.open_document(tab.path, font_size=self.state.epub_font_size)
+        self.state.current_book_id = tab.book_id
+        self.state.nav_back_stack = list(tab.nav_back_stack)
+        self.state.nav_forward_stack = list(tab.nav_forward_stack)
+        self.state.reset_book_search()
+        self.state.start_reading_session()
+        self.repo.set_setting("last_book", os.path.abspath(tab.path))
+        self.repo.record_recent_book(tab.book_id, tab.path)
+
+        is_fav = self.repo.is_favorite(tab.book_id)
+        self._set_fav_icon(is_fav)
+        self.state.page_num = min(tab.page_num, max(0, self.doc_service.page_count - 1))
+        self.state.zoom_scale = tab.zoom_scale
+
+        self._refresh_notes_sidebar()
+        self._refresh_bookmarks_sidebar()
+        self.right_panel.set_toc(self.doc_service.get_toc())
+        self._refresh_recent_books_ui()
+        self._sync_tab_bar()
+        self.show_page(fast=False, align_continuous_to_current=True)
+        self.root.title(f"{APP_TITLE} — {os.path.basename(tab.path)}")
+
+    def open_book(self, path: str) -> None:
+        if not path or not os.path.exists(path):
+            return
+        try:
+            book_id = self.repo.resolve_book_id(path, self.state.base_path)
+            if self.doc_service.is_open and self.state.current_book_id == book_id:
+                return
+            self._save_active_book_state()
+            saved_page = self.repo.get_progress(book_id)
+            tab, _created = self.tab_manager.open_or_activate(
+                book_id, path, page_num=saved_page, zoom_scale=1.0
+            )
+            self._load_tab(tab)
+        except Exception as exc:
+            logger.exception("Falha ao abrir documento: %s", path)
+            messagebox.showerror("Erro ao Abrir", f"Não foi possível abrir o arquivo:\n{exc}")
+
+    def switch_to_tab(self, index: int) -> None:
+        if index == self.tab_manager.active_index:
+            return
+        self._save_active_book_state()
+        tab = self.tab_manager.activate(index)
+        if tab is not None:
+            self._load_tab(tab)
+
+    def _on_next_tab_key(self, _event: tk.Event) -> str:
+        if len(self.tab_manager.tabs) > 1:
+            self._save_active_book_state()
+            tab = self.tab_manager.cycle_next()
+            if tab is not None:
+                self._load_tab(tab)
+        return "break"
+
+    def _on_prev_tab_key(self, _event: tk.Event) -> str:
+        if len(self.tab_manager.tabs) > 1:
+            self._save_active_book_state()
+            tab = self.tab_manager.cycle_prev()
+            if tab is not None:
+                self._load_tab(tab)
+        return "break"
+
+    def close_tab(self, index: int) -> None:
+        closing_active = index == self.tab_manager.active_index
+        if closing_active:
+            self._save_active_book_state()
+        next_tab = self.tab_manager.close(index)
+        if not closing_active:
+            self._sync_tab_bar()
+            return
+        if next_tab is not None:
+            self._load_tab(next_tab)
+        else:
+            self._clear_reader_ui()
+
+    def close_book(self) -> None:
+        if self.tab_manager.active_index >= 0:
+            self.close_tab(self.tab_manager.active_index)
+        else:
+            self._save_active_book_state()
+            self._clear_reader_ui()
+
+    def _clear_reader_ui(self) -> None:
         self.state.current_book_id = ""
         self.state.reset_book_search()
         self.state.reset_nav_history()
         self.canvas_ctrl.clear()
         self.right_panel.clear()
-        self.fav_button.config(text="☆")
-        self.bookmark_button.config(fg=THEME.text_muted)
+        self._set_fav_icon(False)
+        self._set_bookmark_icon(False)
         self.root.title(APP_TITLE)
+        self._sync_tab_bar()
         self._update_status_bar()
         self.refresh_tree()
 
@@ -791,17 +931,21 @@ class LibraryReaderApp:
             parts.append(f"🖍️ {self.state.highlight_color.label}")
         summary = " | ".join(parts)
 
-        self.btn_color_filter.config(text=f"🎨 Cor: {self.state.color_filter.label} (K)")
+        self.btn_color_filter.configure(text=f"Cor: {self.state.color_filter.label}")
         hl_text = (
-            f"🖍️ Destaque: {self.state.highlight_color.label} (H)"
+            f"Destaque: {self.state.highlight_color.label}"
             if self.state.highlight_mode
-            else "🖍️ Destaque: OFF (H)"
+            else "Destaque: OFF"
         )
-        self.btn_highlight_mode.config(
-            text=hl_text,
-            fg=self.state.highlight_color.hex_fill
+        hl_color = (
+            self.state.highlight_color.hex_fill
             if self.state.highlight_mode
-            else THEME.text_secondary,
+            else THEME.text_secondary
+        )
+        self.btn_highlight_mode.configure(
+            text=hl_text,
+            text_color=hl_color,
+            image=self.icons.get("highlighter", hl_color, 14),
         )
 
         is_bm = bool(
@@ -809,7 +953,7 @@ class LibraryReaderApp:
             and self.state.current_book_id
             and self.repo.is_bookmarked(self.state.current_book_id, self.state.page_num)
         )
-        self.bookmark_button.config(fg=THEME.accent_highlight if is_bm else THEME.text_muted)
+        self._set_bookmark_icon(is_bm)
 
         total = self.doc_service.page_count if self.doc_service.is_open else 0
         self.status_bar.update_status(summary, self.state.zoom_scale, self.state.page_num, total)
@@ -1059,7 +1203,7 @@ class LibraryReaderApp:
         if not self.doc_service.is_open or not self.state.current_book_id:
             return
         is_fav = self.repo.toggle_favorite(self.state.current_book_id)
-        self.fav_button.config(text="★" if is_fav else "☆")
+        self._set_fav_icon(is_fav)
         self.refresh_tree()
 
     def toggle_night_filter(self) -> None:
@@ -1182,11 +1326,30 @@ class LibraryReaderApp:
             command=self.save_preferences_for_current_category,
         )
         menu.add_command(label="🔍 Resetar Zoom (0)", command=self.reset_zoom)
+        scale_menu = tk.Menu(
+            menu,
+            tearoff=0,
+            bg=THEME.bg_surface,
+            fg=THEME.text_primary,
+            activebackground=THEME.accent,
+        )
+        scales = (("85%", 0.85), ("100% (Padrão)", 1.0), ("115%", 1.15), ("125%", 1.25))
+        for pct, factor in scales:
+            def _apply_scale(f: float = factor) -> None:
+                self.set_ui_scale(f)
+
+            scale_menu.add_command(label=pct, command=_apply_scale)
+        menu.add_cascade(label="🖥️ Escala da Interface (HiDPI)", menu=scale_menu)
         menu.add_separator()
         menu.add_command(
             label="💾 Exportar Backup Completo (.json)", command=self.export_backup_json
         )
         menu.add_command(label="📂 Restaurar Backup (.json)", command=self.import_backup_json)
+        mode_lbl = "Portátil (local)" if is_portable_mode() else "Padrão (~/.library_reader)"
+        menu.add_command(
+            label=f"📁 Pasta de Dados ({mode_lbl})",
+            command=self.show_data_dir_info,
+        )
         menu.add_separator()
         menu.add_command(label="⌨️ Todos os Comandos (F1)", command=self.show_shortcuts_dialog)
 
@@ -1356,7 +1519,6 @@ class LibraryReaderApp:
         self.open_book(path)
 
     def show_stats_dialog(self) -> None:
-        # Atualiza sessão em andamento sem encerrar a leitura
         if self.doc_service.is_open and self.state.current_book_id:
             self._flush_reading_session()
             self.state.start_reading_session()
@@ -1415,3 +1577,76 @@ class LibraryReaderApp:
         except Exception as exc:
             logger.exception("Erro ao restaurar backup JSON de %s", open_path)
             messagebox.showerror("Erro na Restauração", f"Falha ao importar backup:\n{exc}")
+
+    # -------------------------------------------------------------------------
+    # v6.2: Popover na Seleção de Texto e Informações do Modo Portátil
+    # -------------------------------------------------------------------------
+    def _show_selection_popover(
+        self, root_x: int, root_y: int, regions: list[SelectionRegion]
+    ) -> None:
+        if self._selection_popover is not None and self._selection_popover.winfo_exists():
+            self._selection_popover.destroy()
+
+        extracted = "\n".join(text for _p, _r, text, _rx, _ry in regions if text).strip()
+
+        def _do_copy() -> None:
+            self._on_text_copied(extracted)
+
+        def _do_highlight(color: HighlightColor) -> None:
+            self.state.highlight_color = color
+            for page_idx, rect, text, _rx, _ry in regions:
+                self._create_highlight(page_idx, rect, text)
+
+        def _do_note() -> None:
+            page_idx, _rect, _text, rel_x, rel_y = regions[0]
+            initial = f'> "{extracted}"\n\n' if extracted else ""
+            NoteEditorDialog(
+                self.root,
+                initial_text=initial,
+                is_edit=False,
+                on_save=lambda text: self._create_note(page_idx, rel_x, rel_y, text),
+            )
+
+        self._selection_popover = SelectionPopover(
+            self.root,
+            root_x=root_x,
+            root_y=root_y,
+            on_copy=_do_copy,
+            on_highlight=_do_highlight,
+            on_create_note=_do_note,
+        )
+
+    def show_data_dir_info(self) -> None:
+        data_dir = resolve_data_dir()
+        mode = "PORTÁTIL" if is_portable_mode() else "PADRÃO"
+        messagebox.showinfo(
+            "Pasta de Dados do Library Reader",
+            f"Modo atual: {mode}\n\nDiretório ativo:\n{data_dir}\n\n"
+            "Dica: para ativar o Modo Portátil, crie um arquivo vazio chamado "
+            "'portable.flag' ao lado do executável ou defina a variável "
+            "LIBRARY_READER_DATA_DIR.",
+        )
+
+    # -------------------------------------------------------------------------
+    # v7.0: Ícones Vetoriais e Escala HiDPI da Interface
+    # -------------------------------------------------------------------------
+    def _set_fav_icon(self, is_favorite: bool) -> None:
+        icon_name = "star_filled" if is_favorite else "star_outline"
+        self.fav_button.configure(image=self.icons.get(icon_name, THEME.favorite_star, 18))
+
+    def _set_bookmark_icon(self, is_bookmarked: bool) -> None:
+        icon_name = "bookmark_filled" if is_bookmarked else "bookmark_outline"
+        color = THEME.accent_highlight if is_bookmarked else THEME.text_muted
+        self.bookmark_button.configure(image=self.icons.get(icon_name, color, 17))
+
+    def _restore_ui_scale(self) -> None:
+        raw = self.repo.get_setting("ui_scale")
+        if raw:
+            with contextlib.suppress(ValueError, RuntimeError):
+                ctk.set_widget_scaling(float(raw))
+
+    def set_ui_scale(self, factor: float) -> None:
+        clamped = max(0.8, min(1.5, float(factor)))
+        ctk.set_widget_scaling(clamped)
+        self.repo.set_setting("ui_scale", f"{clamped:.2f}")
+        self.status_bar.show_toast(f"Escala da interface: {int(round(clamped * 100))}%")

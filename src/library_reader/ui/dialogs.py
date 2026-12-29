@@ -1,10 +1,14 @@
-"""Componentes e diálogos reutilizáveis da interface Tkinter."""
+"""Componentes e diálogos modernos em CustomTkinter."""
 
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import messagebox
+from typing import Any
+
+import customtkinter as ctk
 
 from library_reader.config import COMMAND_CATEGORIES, THEME
+from library_reader.domain.enums import HighlightColor
 
 
 class Tooltip:
@@ -33,13 +37,13 @@ class Tooltip:
             tw,
             text=text,
             justify=tk.LEFT,
-            background=THEME.note_bg,
-            foreground="#000000",
+            background=THEME.bg_surface,
+            foreground=THEME.text_primary,
             relief=tk.SOLID,
             borderwidth=1,
             font=("Segoe UI", 9),
-            padx=6,
-            pady=2,
+            padx=8,
+            pady=4,
         )
         label.pack()
         self._tip_window = tw
@@ -51,12 +55,12 @@ class Tooltip:
             self._current_text = ""
 
 
-class NoteEditorDialog(tk.Toplevel):
-    """Janela modal dedicada para criação, edição e exclusão de notas."""
+class NoteEditorDialog(ctk.CTkToplevel):
+    """Janela modal moderna para criação, edição e exclusão de notas."""
 
     def __init__(
         self,
-        parent: tk.Tk | tk.Toplevel,
+        parent: Any,
         initial_text: str = "",
         is_edit: bool = False,
         on_save: Callable[[str], None] | None = None,
@@ -67,54 +71,57 @@ class NoteEditorDialog(tk.Toplevel):
         self._on_delete = on_delete
 
         self.title("Editar Nota" if is_edit else "Nova Nota")
-        self.geometry("320x260")
-        self.configure(bg=THEME.bg_surface)
+        self.geometry("380x300")
+        self.configure(fg_color=THEME.bg_surface)
         self.transient(parent)
         self.grab_set()
 
-        self._text_box = tk.Text(
+        self._text_box = ctk.CTkTextbox(
             self,
-            bg=THEME.note_bg,
-            fg="#111111",
-            font=("Segoe UI", 10),
-            padx=8,
-            pady=8,
-            wrap=tk.WORD,
+            fg_color=THEME.bg_input,
+            text_color=THEME.text_primary,
+            border_color="#2e2e38",
+            border_width=1,
+            corner_radius=8,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            wrap="word",
         )
         self._text_box.insert("1.0", initial_text)
-        self._text_box.pack(expand=True, fill=tk.BOTH, padx=12, pady=12)
+        self._text_box.pack(expand=True, fill="both", padx=14, pady=14)
         self._text_box.focus_set()
 
-        btn_frame = tk.Frame(self, bg=THEME.bg_surface)
-        btn_frame.pack(fill=tk.X, padx=12, pady=(0, 12))
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.pack(fill="x", padx=14, pady=(0, 14))
 
-        tk.Button(
+        ctk.CTkButton(
             btn_frame,
             text="Salvar",
             command=self._handle_save,
-            bg=THEME.success,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 9, "bold"),
-            width=10,
-            cursor="hand2",
-        ).pack(side=tk.LEFT)
+            fg_color=THEME.success,
+            hover_color="#388e3c",
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            width=100,
+            corner_radius=8,
+        ).pack(side="left")
 
         if is_edit and self._on_delete is not None:
-            tk.Button(
+            ctk.CTkButton(
                 btn_frame,
                 text="Excluir",
                 command=self._handle_delete,
-                bg=THEME.warning,
-                fg=THEME.text_primary,
-                relief="flat",
-                font=("Segoe UI", 9, "bold"),
-                width=10,
-                cursor="hand2",
-            ).pack(side=tk.RIGHT)
+                fg_color=THEME.danger,
+                hover_color="#b71c1c",
+                text_color=THEME.text_primary,
+                font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+                width=100,
+                corner_radius=8,
+            ).pack(side="right")
+
+        self.bind("<Escape>", lambda _e: self.destroy())
 
     def _handle_save(self) -> None:
-        content = self._text_box.get("1.0", tk.END).strip()
+        content = str(self._text_box.get("1.0", "end")).strip()
         if not content:
             messagebox.showwarning(
                 "Nota Vazia", "Digite algum conteúdo antes de salvar.", parent=self
@@ -133,183 +140,158 @@ class NoteEditorDialog(tk.Toplevel):
             self.destroy()
 
 
-class InBookSearchBar(tk.Frame):
-    """Barra dedicada de busca textual interna no livro (Ctrl+F)."""
+class InBookSearchBar(ctk.CTkFrame):
+    """Barra moderna de busca textual interna no livro (Ctrl+F)."""
 
     def __init__(
         self,
-        parent: tk.Misc,
+        parent: Any,
         on_search: Callable[[str], None],
         on_prev: Callable[[], None],
         on_next: Callable[[], None],
         on_close: Callable[[], None],
     ) -> None:
-        super().__init__(parent, bg=THEME.bg_surface, padx=10, pady=6)
+        super().__init__(parent, fg_color=THEME.bg_surface, corner_radius=0, height=40)
         self._on_search = on_search
         self._on_close = on_close
 
-        tk.Label(
+        ctk.CTkLabel(
             self,
-            text="🔍 Buscar no livro:",
-            bg=THEME.bg_surface,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-        ).pack(side=tk.LEFT, padx=(0, 8))
+            text="Buscar no livro:",
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+        ).pack(side="left", padx=(12, 8), pady=6)
 
         self.query_var = tk.StringVar()
-        self.entry = tk.Entry(
+        self.entry = ctk.CTkEntry(
             self,
             textvariable=self.query_var,
-            bg=THEME.bg_input,
-            fg=THEME.text_primary,
-            insertbackground=THEME.text_primary,
-            borderwidth=0,
-            width=28,
-            font=("Segoe UI", 9),
+            placeholder_text="Digite um termo...",
+            fg_color=THEME.bg_input,
+            border_color="#2e2e38",
+            text_color=THEME.text_primary,
+            width=240,
+            height=28,
+            corner_radius=6,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
         )
-        self.entry.pack(side=tk.LEFT, ipady=3, padx=(0, 6))
+        self.entry.pack(side="left", padx=(0, 6), pady=6)
         self.entry.bind("<Return>", lambda _e: self._on_search(self.query_var.get()))
         self.entry.bind("<Escape>", lambda _e: self._on_close())
 
-        self._make_btn("Buscar", lambda: self._on_search(self.query_var.get())).pack(
-            side=tk.LEFT, padx=2
+        self._make_btn("Buscar", lambda: self._on_search(self.query_var.get()), width=70).pack(
+            side="left", padx=2
         )
-        self._make_btn("◀", on_prev).pack(side=tk.LEFT, padx=2)
-        self._make_btn("▶", on_next).pack(side=tk.LEFT, padx=2)
+        self._make_btn("◀", on_prev, width=32).pack(side="left", padx=2)
+        self._make_btn("▶", on_next, width=32).pack(side="left", padx=2)
 
-        self.status_label = tk.Label(
+        self.status_label = ctk.CTkLabel(
             self,
             text="",
-            bg=THEME.bg_surface,
-            fg=THEME.text_muted,
-            font=("Segoe UI", 8),
+            text_color=THEME.text_muted,
+            font=ctk.CTkFont(family="Segoe UI", size=11),
         )
-        self.status_label.pack(side=tk.LEFT, padx=10)
+        self.status_label.pack(side="left", padx=10)
 
-        self._make_btn("✕", self._on_close, bg=THEME.danger).pack(side=tk.RIGHT)
+        self._make_btn("×", self._on_close, fg_color=THEME.danger, width=32).pack(
+            side="right", padx=(0, 12)
+        )
 
     def _make_btn(
-        self, text: str, command: Callable[[], None], bg: str = THEME.bg_hover
-    ) -> tk.Button:
-        return tk.Button(
+        self,
+        text: str,
+        command: Callable[[], None],
+        fg_color: str = THEME.bg_hover,
+        width: int = 36,
+    ) -> ctk.CTkButton:
+        return ctk.CTkButton(
             self,
             text=text,
             command=command,
-            bg=bg,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padx=8,
-            pady=2,
-            cursor="hand2",
+            fg_color=fg_color,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            width=width,
+            height=28,
+            corner_radius=6,
         )
 
     def focus_input(self) -> None:
         self.entry.focus_set()
-        self.entry.select_range(0, tk.END)
+        self.entry.select_range(0, "end")
 
     def set_status(self, text: str) -> None:
-        self.status_label.config(text=text)
+        self.status_label.configure(text=text)
 
 
-class ShortcutsDialog(tk.Toplevel):
-    """Janela modal pesquisável que lista todos os comandos e atalhos do sistema."""
+class ShortcutsDialog(ctk.CTkToplevel):
+    """Janela modal pesquisável (CustomTkinter) com todos os comandos e atalhos."""
 
-    def __init__(self, parent: tk.Tk | tk.Toplevel) -> None:
+    def __init__(self, parent: Any) -> None:
         super().__init__(parent)
         self.title("Todos os Comandos e Atalhos")
-        self.geometry("600x640")
-        self.minsize(500, 440)
-        self.configure(bg=THEME.bg_surface)
+        self.geometry("640x660")
+        self.minsize(520, 440)
+        self.configure(fg_color=THEME.bg_surface)
         self.transient(parent)
 
-        self._build_header()
-        self._build_scrollable_body()
-        self._build_footer()
-        self._render_commands()
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(14, 8))
 
-        self.bind("<Escape>", lambda _e: self.destroy())
-        self._filter_entry.focus_set()
-
-    def _build_header(self) -> None:
-        header = tk.Frame(self, bg=THEME.bg_surface, padx=16, pady=12)
-        header.pack(fill=tk.X)
-
-        tk.Label(
+        ctk.CTkLabel(
             header,
-            text="⌨️ Comandos do Library Reader",
-            bg=THEME.bg_surface,
-            fg=THEME.text_primary,
-            font=("Segoe UI", 12, "bold"),
+            text="Comandos do Library Reader",
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"),
         ).pack(anchor="w")
 
-        tk.Label(
+        ctk.CTkLabel(
             header,
             text="Consulte ou filtre abaixo todos os atalhos de teclado e ações de mouse.",
-            bg=THEME.bg_surface,
-            fg=THEME.text_muted,
-            font=("Segoe UI", 8),
-        ).pack(anchor="w", pady=(2, 8))
+            text_color=THEME.text_muted,
+            font=ctk.CTkFont(family="Segoe UI", size=11),
+        ).pack(anchor="w", pady=(2, 10))
 
         self._filter_var = tk.StringVar()
         self._filter_var.trace_add("write", lambda *_a: self._render_commands())
-        self._filter_entry = tk.Entry(
+        self._filter_entry = ctk.CTkEntry(
             header,
             textvariable=self._filter_var,
-            bg=THEME.bg_input,
-            fg=THEME.text_primary,
-            insertbackground=THEME.text_primary,
-            borderwidth=0,
-            font=("Segoe UI", 9),
+            placeholder_text="Filtrar atalhos (ex.: zoom, abas, destaque, estante)...",
+            fg_color=THEME.bg_input,
+            border_color="#2e2e38",
+            text_color=THEME.text_primary,
+            height=34,
+            corner_radius=8,
         )
-        self._filter_entry.pack(fill=tk.X, ipady=5)
+        self._filter_entry.pack(fill="x")
 
-    def _build_scrollable_body(self) -> None:
-        container = tk.Frame(self, bg=THEME.bg_main)
-        container.pack(expand=True, fill=tk.BOTH, padx=16, pady=(0, 8))
-
-        self._canvas = tk.Canvas(container, bg=THEME.bg_main, highlightthickness=0)
-        scrollbar = tk.Scrollbar(container, orient=tk.VERTICAL, command=self._canvas.yview)
-        self._canvas.configure(yscrollcommand=scrollbar.set)
-
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self._canvas.pack(side=tk.LEFT, expand=True, fill=tk.BOTH)
-
-        self._list_frame = tk.Frame(self._canvas, bg=THEME.bg_main, padx=12, pady=10)
-        self._canvas_window = self._canvas.create_window(
-            (0, 0), window=self._list_frame, anchor=tk.NW
+        self._list_frame = ctk.CTkScrollableFrame(
+            self,
+            fg_color=THEME.bg_main,
+            corner_radius=10,
+            scrollbar_button_color="#2a2a35",
+            scrollbar_button_hover_color=THEME.accent_highlight,
         )
+        self._list_frame.pack(expand=True, fill="both", padx=18, pady=8)
 
-        self._list_frame.bind(
-            "<Configure>",
-            lambda _e: self._canvas.configure(scrollregion=self._canvas.bbox("all")),
-        )
-        self._canvas.bind(
-            "<Configure>",
-            lambda e: self._canvas.itemconfigure(self._canvas_window, width=e.width),
-        )
-        self.bind("<MouseWheel>", self._on_mousewheel)
-
-    def _build_footer(self) -> None:
-        footer = tk.Frame(self, bg=THEME.bg_surface, padx=16, pady=10)
-        footer.pack(fill=tk.X)
-
-        tk.Button(
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(fill="x", padx=18, pady=(4, 14))
+        ctk.CTkButton(
             footer,
             text="Fechar (Esc)",
             command=self.destroy,
-            bg=THEME.accent,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 9, "bold"),
-            padx=16,
-            pady=6,
-            cursor="hand2",
-        ).pack(side=tk.RIGHT)
+            fg_color=THEME.accent,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            corner_radius=8,
+        ).pack(side="right")
 
-    def _on_mousewheel(self, event: tk.Event) -> None:
-        delta = -1 * (event.delta // 120) if event.delta else 0
-        self._canvas.yview_scroll(delta, "units")
+        self._render_commands()
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self._filter_entry.focus_set()
 
     def _render_commands(self) -> None:
         for child in self._list_frame.winfo_children():
@@ -331,47 +313,116 @@ class ShortcutsDialog(tk.Toplevel):
                 continue
 
             rendered_any = True
-            tk.Label(
+            ctk.CTkLabel(
                 self._list_frame,
                 text=category.title.upper(),
-                bg=THEME.bg_main,
-                fg=THEME.accent_highlight,
-                font=("Segoe UI", 8, "bold"),
-            ).pack(anchor="w", pady=(10, 4))
+                text_color=THEME.accent_highlight,
+                font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            ).pack(anchor="w", padx=6, pady=(10, 4))
 
             for item in matching_items:
-                row = tk.Frame(self._list_frame, bg=THEME.bg_surface, padx=8, pady=6)
-                row.pack(fill=tk.X, pady=2)
+                row = ctk.CTkFrame(self._list_frame, fg_color=THEME.bg_surface, corner_radius=8)
+                row.pack(fill="x", padx=4, pady=3)
 
-                tk.Label(
+                ctk.CTkLabel(
                     row,
                     text=item.keys,
-                    bg=THEME.bg_hover,
-                    fg=THEME.text_primary,
-                    font=("Consolas", 9, "bold"),
-                    padx=8,
-                    pady=2,
-                    width=26,
-                    anchor="center",
-                ).pack(side=tk.LEFT, padx=(0, 12))
+                    fg_color=THEME.bg_hover,
+                    text_color=THEME.text_primary,
+                    corner_radius=6,
+                    font=ctk.CTkFont(family="Consolas", size=11, weight="bold"),
+                    width=205,
+                    height=26,
+                ).pack(side="left", padx=(8, 12), pady=6)
 
-                tk.Label(
+                ctk.CTkLabel(
                     row,
                     text=item.description,
-                    bg=THEME.bg_surface,
-                    fg=THEME.text_secondary,
-                    font=("Segoe UI", 9),
+                    text_color=THEME.text_secondary,
+                    font=ctk.CTkFont(family="Segoe UI", size=12),
                     anchor="w",
-                    justify=tk.LEFT,
-                ).pack(side=tk.LEFT, expand=True, fill=tk.X)
+                    justify="left",
+                ).pack(side="left", expand=True, fill="x", padx=(0, 8), pady=6)
 
         if not rendered_any:
-            tk.Label(
+            ctk.CTkLabel(
                 self._list_frame,
                 text="Nenhum comando encontrado para esse filtro.",
-                bg=THEME.bg_main,
-                fg=THEME.text_muted,
-                font=("Segoe UI", 9, "italic"),
+                text_color=THEME.text_muted,
+                font=ctk.CTkFont(family="Segoe UI", size=12, slant="italic"),
             ).pack(pady=24)
 
-        self._canvas.yview_moveto(0)
+
+class SelectionPopover(ctk.CTkToplevel):
+    """Menu flutuante moderno exibido no cursor após selecionar texto com Shift + Arrastar."""
+
+    def __init__(
+        self,
+        parent: Any,
+        root_x: int,
+        root_y: int,
+        on_copy: Callable[[], None],
+        on_highlight: Callable[[HighlightColor], None],
+        on_create_note: Callable[[], None],
+    ) -> None:
+        super().__init__(parent)
+        self.wm_overrideredirect(True)
+        self.configure(fg_color=THEME.accent_highlight)
+
+        inner = ctk.CTkFrame(self, fg_color=THEME.bg_surface, corner_radius=8)
+        inner.pack(padx=1, pady=1)
+
+        def _wrap(action: Callable[[], None]) -> Callable[[], None]:
+            def _run() -> None:
+                self.destroy()
+                action()
+
+            return _run
+
+        ctk.CTkButton(
+            inner,
+            text="Copiar",
+            command=_wrap(on_copy),
+            fg_color=THEME.bg_hover,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            height=26,
+            width=64,
+            corner_radius=6,
+        ).pack(side="left", padx=(6, 4), pady=5)
+
+        for color in HighlightColor:
+            def _pick(c: HighlightColor = color) -> None:
+                self.destroy()
+                on_highlight(c)
+
+            ctk.CTkButton(
+                inner,
+                text="",
+                command=_pick,
+                fg_color=color.hex_fill,
+                hover_color=color.hex_outline,
+                width=20,
+                height=20,
+                corner_radius=10,
+            ).pack(side="left", padx=3, pady=5)
+
+        ctk.CTkButton(
+            inner,
+            text="Nota",
+            command=_wrap(on_create_note),
+            fg_color=THEME.accent,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            height=26,
+            width=58,
+            corner_radius=6,
+        ).pack(side="left", padx=(4, 6), pady=5)
+
+        self.wm_geometry(f"+{root_x + 8}+{max(0, root_y - 46)}")
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<FocusOut>", lambda _e: self.destroy())
+        self.lift()
+        self.focus_force()

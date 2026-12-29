@@ -1,6 +1,7 @@
 pymupdf>=1.24.0
 Pillow>=10.0.0
 mobi>=0.3.3
+customtkinter>=5.2.2
 pyinstaller>=6.0.0
 pytest>=8.0.0
 ruff>=0.6.0

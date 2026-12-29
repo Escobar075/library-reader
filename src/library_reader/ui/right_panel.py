@@ -1,7 +1,10 @@
-"""Painel lateral direito com abas de Notas/Destaques, Sumário (TOC) e Marcadores."""
+"""Painel lateral direito moderno (CustomTkinter) com CTkSegmentedButton."""
 
 import tkinter as tk
 from collections.abc import Callable
+from typing import Any
+
+import customtkinter as ctk
 
 from library_reader.config import THEME
 from library_reader.domain.models import (
@@ -10,14 +13,23 @@ from library_reader.domain.models import (
     NoteRecord,
     TocEntry,
 )
+from library_reader.ui.icons import IconProvider
+
+_TAB_LABEL_TO_KEY = {
+    "Notas": "notes",
+    "Sumário": "toc",
+    "Marc.": "bookmarks",
+}
+_TAB_KEY_TO_LABEL = {v: k for k, v in _TAB_LABEL_TO_KEY.items()}
 
 
-class RightSidebarPanel(tk.Frame):
+class RightSidebarPanel(ctk.CTkFrame):
     """Gerencia as abas de Notas/Destaques, Sumário e Marcadores do livro aberto."""
 
     def __init__(
         self,
-        parent: tk.Misc,
+        parent: Any,
+        icons: IconProvider,
         on_switch_tab: Callable[[str], None],
         on_select_note_page: Callable[[int], None],
         on_select_toc_page: Callable[[int], None],
@@ -25,128 +37,113 @@ class RightSidebarPanel(tk.Frame):
         on_toggle_bookmark_current: Callable[[], None],
         on_export_notes: Callable[[], None],
     ) -> None:
-        super().__init__(parent, bg=THEME.bg_side, width=290)
+        super().__init__(parent, fg_color=THEME.bg_side, width=300, corner_radius=0)
         self.pack_propagate(False)
 
         self._notes_index_map: list[int] = []
         self._toc_entries: list[TocEntry] = []
         self._bookmark_pages: list[int] = []
 
-        tab_bar = tk.Frame(self, bg=THEME.bg_side)
-        tab_bar.pack(fill=tk.X, padx=8, pady=(8, 4))
-
-        self.btn_tab_notes = self._make_tab_btn(tab_bar, "📝 Notas", lambda: on_switch_tab("notes"))
-        self.btn_tab_toc = self._make_tab_btn(tab_bar, "📑 Sumário", lambda: on_switch_tab("toc"))
-        self.btn_tab_bookmarks = self._make_tab_btn(
-            tab_bar, "🔖 Marc.", lambda: on_switch_tab("bookmarks")
+        self._segmented = ctk.CTkSegmentedButton(
+            self,
+            values=["Notas", "Sumário", "Marc."],
+            command=lambda label: on_switch_tab(_TAB_LABEL_TO_KEY.get(label, "notes")),
+            fg_color=THEME.bg_surface,
+            selected_color=THEME.accent,
+            selected_hover_color=THEME.accent_highlight,
+            unselected_color=THEME.bg_surface,
+            unselected_hover_color=THEME.bg_hover,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            corner_radius=8,
         )
-        self.btn_tab_notes.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 2))
-        self.btn_tab_toc.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
-        self.btn_tab_bookmarks.pack(side=tk.RIGHT, expand=True, fill=tk.X, padx=(2, 0))
+        self._segmented.set("Notas")
+        self._segmented.pack(fill="x", padx=10, pady=(10, 6))
 
         # Aba Notas e Destaques
-        self.notes_frame = tk.Frame(self, bg=THEME.bg_side)
-        self.notes_list = tk.Listbox(
-            self.notes_frame,
-            bg=THEME.bg_input,
-            fg=THEME.text_primary,
-            borderwidth=0,
-            highlightthickness=0,
-            font=("Segoe UI", 9),
-        )
-        self.notes_list.pack(expand=True, fill=tk.BOTH, padx=8, pady=(8, 6))
+        self.notes_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.notes_list = self._make_listbox(self.notes_frame)
         self.notes_list.bind(
             "<<ListboxSelect>>",
             lambda _e: self._handle_index_click(
                 self.notes_list, self._notes_index_map, on_select_note_page
             ),
         )
-        tk.Button(
+        ctk.CTkButton(
             self.notes_frame,
-            text="💾 Exportar Obsidian (.md / .txt)",
+            text="Exportar Obsidian (.md / .txt)",
+            image=icons.get("export", THEME.text_primary, 14),
+            compound="left",
             command=on_export_notes,
-            bg=THEME.accent_highlight,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            pady=6,
-            cursor="hand2",
-        ).pack(fill=tk.X, padx=8, pady=(0, 8))
+            fg_color=THEME.accent_highlight,
+            hover_color="#005fa3",
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            height=32,
+            corner_radius=8,
+        ).pack(fill="x", padx=10, pady=(0, 10))
 
         # Aba Sumário (TOC)
-        self.toc_frame = tk.Frame(self, bg=THEME.bg_side)
-        self.toc_list = tk.Listbox(
-            self.toc_frame,
-            bg=THEME.bg_input,
-            fg=THEME.text_primary,
-            borderwidth=0,
-            highlightthickness=0,
-            font=("Segoe UI", 9),
-        )
-        self.toc_list.pack(expand=True, fill=tk.BOTH, padx=8, pady=8)
+        self.toc_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.toc_list = self._make_listbox(self.toc_frame)
         self.toc_list.bind(
             "<<ListboxSelect>>",
             lambda _e: self._handle_toc_click(on_select_toc_page),
         )
 
         # Aba Marcadores (Bookmarks)
-        self.bookmarks_frame = tk.Frame(self, bg=THEME.bg_side)
-        self.bookmarks_list = tk.Listbox(
-            self.bookmarks_frame,
-            bg=THEME.bg_input,
-            fg=THEME.text_primary,
-            borderwidth=0,
-            highlightthickness=0,
-            font=("Segoe UI", 9),
-        )
-        self.bookmarks_list.pack(expand=True, fill=tk.BOTH, padx=8, pady=(8, 6))
+        self.bookmarks_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.bookmarks_list = self._make_listbox(self.bookmarks_frame)
         self.bookmarks_list.bind(
             "<<ListboxSelect>>",
             lambda _e: self._handle_index_click(
                 self.bookmarks_list, self._bookmark_pages, on_select_bookmark_page
             ),
         )
-        tk.Button(
+        ctk.CTkButton(
             self.bookmarks_frame,
-            text="🔖 Marcar / Desmarcar Página (Ctrl+D)",
+            text="Marcar / Desmarcar Página",
+            image=icons.get("bookmark_filled", THEME.text_primary, 14),
+            compound="left",
             command=on_toggle_bookmark_current,
-            bg=THEME.accent,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            pady=6,
-            cursor="hand2",
-        ).pack(fill=tk.X, padx=8, pady=(0, 8))
+            fg_color=THEME.accent,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            height=32,
+            corner_radius=8,
+        ).pack(fill="x", padx=10, pady=(0, 10))
 
     @staticmethod
-    def _make_tab_btn(parent: tk.Misc, text: str, command: Callable[[], None]) -> tk.Button:
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=THEME.bg_surface,
-            fg=THEME.text_secondary,
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            pady=5,
-            cursor="hand2",
+    def _make_listbox(parent: Any) -> tk.Listbox:
+        box = ctk.CTkFrame(
+            parent, fg_color=THEME.bg_input, corner_radius=8, border_width=1, border_color="#1f1f28"
         )
+        box.pack(expand=True, fill="both", padx=10, pady=(4, 8))
+        lb = tk.Listbox(
+            box,
+            bg=THEME.bg_input,
+            fg=THEME.text_primary,
+            selectbackground=THEME.accent_highlight,
+            selectforeground=THEME.text_primary,
+            borderwidth=0,
+            highlightthickness=0,
+            font=("Segoe UI", 9),
+        )
+        lb.pack(expand=True, fill="both", padx=6, pady=6)
+        return lb
 
     def show_tab(self, tab: str) -> None:
         for frame in (self.notes_frame, self.toc_frame, self.bookmarks_frame):
             frame.pack_forget()
-        for btn in (self.btn_tab_notes, self.btn_tab_toc, self.btn_tab_bookmarks):
-            btn.config(bg=THEME.bg_surface, fg=THEME.text_secondary)
+        self._segmented.set(_TAB_KEY_TO_LABEL.get(tab, "Notas"))
 
         if tab == "notes":
-            self.notes_frame.pack(expand=True, fill=tk.BOTH)
-            self.btn_tab_notes.config(bg=THEME.accent, fg=THEME.text_primary)
+            self.notes_frame.pack(expand=True, fill="both")
         elif tab == "toc":
-            self.toc_frame.pack(expand=True, fill=tk.BOTH)
-            self.btn_tab_toc.config(bg=THEME.accent, fg=THEME.text_primary)
+            self.toc_frame.pack(expand=True, fill="both")
         else:
-            self.bookmarks_frame.pack(expand=True, fill=tk.BOTH)
-            self.btn_tab_bookmarks.config(bg=THEME.accent, fg=THEME.text_primary)
+            self.bookmarks_frame.pack(expand=True, fill="both")
 
     def set_notes(
         self,
@@ -158,11 +155,11 @@ class RightSidebarPanel(tk.Frame):
         combined = []
         for n in notes:
             combined.append(
-                (n.page, f"📝 Pág {n.page + 1}: {n.content.replace(chr(10), ' ')[:24]}")
+                (n.page, f"[Nota] Pág {n.page + 1}: {n.content.replace(chr(10), ' ')[:24]}")
             )
         for h in highlights or []:
             preview = (h.text or "Destaque").replace("\n", " ")[:22]
-            combined.append((h.page, f"🖍️ Pág {h.page + 1} ({h.color.label}): {preview}"))
+            combined.append((h.page, f"[{h.color.label}] Pág {h.page + 1}: {preview}"))
         combined.sort(key=lambda item: item[0])
 
         if not combined:
@@ -190,7 +187,7 @@ class RightSidebarPanel(tk.Frame):
             self.bookmarks_list.insert(tk.END, "(Nenhum marcador salvo)")
             return
         for bm in bookmarks:
-            self.bookmarks_list.insert(tk.END, f"🔖 Pág {bm.page + 1} — {bm.label}")
+            self.bookmarks_list.insert(tk.END, f"Pág {bm.page + 1} — {bm.label}")
             self._bookmark_pages.append(bm.page)
 
     def clear(self) -> None:

@@ -3,7 +3,7 @@
 import logging
 import os
 
-from library_reader.config import APP_DATA_DIR
+from library_reader.config import resolve_data_dir
 
 
 def configure_logging(level: int = logging.INFO) -> logging.Logger:
@@ -23,8 +23,8 @@ def configure_logging(level: int = logging.INFO) -> logging.Logger:
     logger.addHandler(stream_handler)
 
     try:
-        os.makedirs(APP_DATA_DIR, exist_ok=True)
-        log_path = os.path.join(APP_DATA_DIR, "library_reader.log")
+        data_dir = resolve_data_dir()
+        log_path = os.path.join(data_dir, "library_reader.log")
         file_handler = logging.FileHandler(log_path, encoding="utf-8")
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)

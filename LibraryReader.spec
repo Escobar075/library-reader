@@ -1,13 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
+"""Especificação PyInstaller versionada para build do LibraryReader.exe (v7.0 CustomTkinter)."""
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 hiddenimports = collect_submodules("pymupdf")
+datas = [("assets/library_reader.ico", "assets")] + collect_data_files("customtkinter")
 
 a = Analysis(
     ["main.py"],
     pathex=["src"],
     binaries=[],
-    datas=[("assets/library_reader.ico", "assets")],
+    datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -15,6 +18,7 @@ a = Analysis(
     excludes=[],
     noarchive=False,
 )
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -28,6 +32,13 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
     console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
     icon="assets/library_reader.ico",
 )

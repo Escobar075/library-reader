@@ -1,6 +1,8 @@
-"""Janela modal de Estatísticas de Leitura (livro atual + visão geral)."""
+"""Janela modal moderna (CustomTkinter) de Estatísticas de Leitura."""
 
-import tkinter as tk
+from typing import Any
+
+import customtkinter as ctk
 
 from library_reader.config import THEME
 from library_reader.domain.models import BookStats, GlobalReadingStats
@@ -18,65 +20,64 @@ def format_duration(seconds: int) -> str:
     return f"{secs}s"
 
 
-class ReadingStatsDialog(tk.Toplevel):
+class ReadingStatsDialog(ctk.CTkToplevel):
     """Exibe métricas de tempo ativo, velocidade e estimativa de conclusão."""
 
     def __init__(
         self,
-        parent: tk.Tk | tk.Toplevel,
+        parent: Any,
         global_stats: GlobalReadingStats,
         book_title: str = "",
         book_stats: BookStats | None = None,
     ) -> None:
         super().__init__(parent)
         self.title("Estatísticas de Leitura")
-        self.geometry("460x440")
+        self.geometry("480x490")
         self.resizable(False, False)
-        self.configure(bg=THEME.bg_surface)
+        self.configure(fg_color=THEME.bg_surface)
         self.transient(parent)
 
-        header = tk.Frame(self, bg=THEME.bg_surface, padx=18, pady=14)
-        header.pack(fill=tk.X)
-        tk.Label(
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(14, 8))
+        ctk.CTkLabel(
             header,
-            text="📊 Estatísticas de Leitura",
-            bg=THEME.bg_surface,
-            fg=THEME.text_primary,
-            font=("Segoe UI", 12, "bold"),
+            text="Estatísticas de Leitura",
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"),
         ).pack(anchor="w")
 
-        body = tk.Frame(self, bg=THEME.bg_main, padx=16, pady=12)
-        body.pack(expand=True, fill=tk.BOTH, padx=14, pady=(0, 10))
+        body = ctk.CTkFrame(self, fg_color=THEME.bg_main, corner_radius=10)
+        body.pack(expand=True, fill="both", padx=16, pady=(0, 10))
 
         if book_stats is not None and book_title:
             self._add_section_title(body, f"LIVRO ATUAL — {book_title[:36]}")
-            self._add_metric(body, "Tempo de leitura:", format_duration(book_stats.total_seconds))
-            self._add_metric(body, "Sessões registradas:", str(book_stats.sessions_count))
-            self._add_metric(body, "Páginas avançadas:", str(book_stats.total_pages_read))
+            self._add_metric(body, "Tempo de leitura", format_duration(book_stats.total_seconds))
+            self._add_metric(body, "Sessões registradas", str(book_stats.sessions_count))
+            self._add_metric(body, "Páginas avançadas", str(book_stats.total_pages_read))
             speed = (
                 f"{book_stats.pages_per_hour:.1f} págs/hora"
                 if book_stats.pages_per_hour > 0
                 else "Calculando..."
             )
-            self._add_metric(body, "Ritmo médio:", speed)
+            self._add_metric(body, "Ritmo médio", speed)
             eta = (
                 format_duration(book_stats.estimated_remaining_seconds)
                 if book_stats.estimated_remaining_seconds is not None
                 else "—"
             )
-            self._add_metric(body, "Estimativa restante:", eta)
+            self._add_metric(body, "Estimativa restante", eta)
 
         self._add_section_title(body, "BIBLIOTECA (GERAL)")
-        self._add_metric(body, "Tempo total lido:", format_duration(global_stats.total_seconds))
-        self._add_metric(body, "Sessões totais:", str(global_stats.sessions_count))
+        self._add_metric(body, "Tempo total lido", format_duration(global_stats.total_seconds))
+        self._add_metric(body, "Sessões totais", str(global_stats.sessions_count))
         self._add_metric(
             body,
-            "Livros (Concluídos / Em andamento):",
+            "Livros (Concluídos / Em andamento)",
             f"{global_stats.books_completed} / {global_stats.books_in_progress}",
         )
         self._add_metric(
             body,
-            "Notas / Destaques / Marcadores:",
+            "Notas / Destaques / Marcadores",
             (
                 f"{global_stats.total_notes} / "
                 f"{global_stats.total_highlights} / "
@@ -84,48 +85,43 @@ class ReadingStatsDialog(tk.Toplevel):
             ),
         )
 
-        footer = tk.Frame(self, bg=THEME.bg_surface, padx=14, pady=10)
-        footer.pack(fill=tk.X)
-        tk.Button(
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(fill="x", padx=16, pady=(0, 14))
+        ctk.CTkButton(
             footer,
             text="Fechar (Esc)",
             command=self.destroy,
-            bg=THEME.accent,
-            fg=THEME.text_primary,
-            relief="flat",
-            font=("Segoe UI", 9, "bold"),
-            padx=16,
-            pady=6,
-            cursor="hand2",
-        ).pack(side=tk.RIGHT)
+            fg_color=THEME.accent,
+            hover_color=THEME.accent_highlight,
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            corner_radius=8,
+        ).pack(side="right")
 
         self.bind("<Escape>", lambda _e: self.destroy())
 
     @staticmethod
-    def _add_section_title(parent: tk.Misc, text: str) -> None:
-        tk.Label(
+    def _add_section_title(parent: Any, text: str) -> None:
+        ctk.CTkLabel(
             parent,
             text=text,
-            bg=THEME.bg_main,
-            fg=THEME.accent_highlight,
-            font=("Segoe UI", 8, "bold"),
-        ).pack(anchor="w", pady=(8, 4))
+            text_color=THEME.accent_highlight,
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+        ).pack(anchor="w", padx=12, pady=(10, 4))
 
     @staticmethod
-    def _add_metric(parent: tk.Misc, label: str, value: str) -> None:
-        row = tk.Frame(parent, bg=THEME.bg_surface, padx=10, pady=5)
-        row.pack(fill=tk.X, pady=2)
-        tk.Label(
+    def _add_metric(parent: Any, label: str, value: str) -> None:
+        row = ctk.CTkFrame(parent, fg_color=THEME.bg_surface, corner_radius=6, height=30)
+        row.pack(fill="x", padx=12, pady=3)
+        ctk.CTkLabel(
             row,
             text=label,
-            bg=THEME.bg_surface,
-            fg=THEME.text_secondary,
-            font=("Segoe UI", 9),
-        ).pack(side=tk.LEFT)
-        tk.Label(
+            text_color=THEME.text_secondary,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+        ).pack(side="left", padx=10, pady=4)
+        ctk.CTkLabel(
             row,
             text=value,
-            bg=THEME.bg_surface,
-            fg=THEME.text_primary,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side=tk.RIGHT)
+            text_color=THEME.text_primary,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+        ).pack(side="right", padx=10, pady=4)
